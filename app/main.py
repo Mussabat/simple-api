@@ -38,7 +38,7 @@ def list_tasks() -> list[Task]:
 
 @app.post("/tasks", status_code=status.HTTP_201_CREATED)
 def create_task(new_task: TaskCreate) -> Task:
-    task = Task(id=next(next_id), **new_task.model_dump()) 
+    task = Task(id=next(next_id), **new_task.model_dump())
     tasks[task.id] = task
     return task
 
