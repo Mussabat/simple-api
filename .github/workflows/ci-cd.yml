@@ -35,9 +35,34 @@ jobs:
       - name: Test
         run: pytest
 
+  image:
+    name: Build and push the image
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/mussabat/simple-api
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Build
+        run: docker build -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
+
+      - name: Push
+        run: |
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker push "$IMAGE:latest"
+
   deploy:
     name: Deploy to the VPS
-    needs: check
+    needs: image
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -46,6 +71,8 @@ jobs:
       group: deploy-production
       cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v7
+
       - name: Set up SSH
         env:
           SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
@@ -57,6 +84,7 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/vps_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
 
+      # Sends this commit's deploy.sh over SSH, so the VPS never runs an old copy.
       # ssh returns the exit code of deploy.sh, so a failed deployment fails this job.
       - name: Run deploy.sh on the VPS
         env:
@@ -70,4 +98,4 @@ jobs:
             -o ConnectTimeout=15 \
             -o ServerAliveInterval=15 \
             "$VPS_USER@$VPS_HOST" \
-            "projects/simple-api/deploy.sh $GITHUB_SHA"
+            "bash -s -- $GITHUB_SHA" < deploy.sh

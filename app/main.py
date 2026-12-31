@@ -3,7 +3,7 @@ from itertools import count
 from fastapi import FastAPI, HTTPException, status
 from pydantic import BaseModel, Field
 
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.4.0"
 
 app = FastAPI(title="Simple Task Management API", version=APP_VERSION)
 

@@ -1,36 +1,28 @@
 #!/usr/bin/env bash
-# Deploy simple-api. Run this on the VPS:
-#   ~/projects/simple-api/deploy.sh            deploys the latest main
-#   ~/projects/simple-api/deploy.sh <commit>   deploys main up to that commit
-#
-# GitHub Actions passes the commit it tested, so newer untested code is never deployed.
+# Deploy simple-api as a Docker container. Runs on the VPS.
+#   deploy.sh          deploys the latest image
+#   deploy.sh <tag>    deploys that image, e.g. a commit SHA (also used to roll back)
 
-# Stop at the first command that fails, so a failed pull never restarts the app.
+# Stop at the first command that fails, so a failed pull never removes the running app.
 set -euo pipefail
 
-APP_DIR="$HOME/projects/simple-api"
-SERVICE="simple-api"
+IMAGE="ghcr.io/mussabat/simple-api"
+NAME="simple-api"
 HEALTH_URL="http://localhost:8000/health"
-COMMIT="${1:-origin/main}"
+TAG="${1:-latest}"
 
-echo "==> Going to $APP_DIR"
-cd "$APP_DIR"
+echo "==> Pulling $IMAGE:$TAG"
+docker pull --quiet "$IMAGE:$TAG"
 
-echo "==> Updating the code to $COMMIT"
-git fetch origin main
-git merge --ff-only "$COMMIT"
-
-echo "==> Installing dependencies"
-.venv/bin/pip install --quiet -r requirements.txt
-
-echo "==> Restarting $SERVICE"
-sudo systemctl restart "$SERVICE"
+echo "==> Replacing the container"
+docker rm --force "$NAME" 2>/dev/null || true
+docker run --detach --name "$NAME" --restart unless-stopped --publish 8000:8000 "$IMAGE:$TAG"
 
 echo "==> Checking that the app responds"
-if curl --silent --fail --output /dev/null --retry 10 --retry-delay 1 --retry-connrefused "$HEALTH_URL"; then
-    echo "==> Done. Running commit: $(git log -1 --oneline)"
+if curl --silent --fail --output /dev/null --retry 10 --retry-delay 1 --retry-all-errors "$HEALTH_URL"; then
+    echo "==> Done. Running $IMAGE:$TAG"
 else
     echo "==> The app is not responding. Recent logs:" >&2
-    sudo journalctl -u "$SERVICE" -n 30 --no-pager >&2
+    docker logs --tail 30 "$NAME" >&2
     exit 1
 fi
